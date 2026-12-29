@@ -1,0 +1,6 @@
+.DS_Store
+*.kicad_prl
+kicad/*-backups/
+kicad/fp-info-cache
+*.lck
+__pycache__/

@@ -8,46 +8,68 @@ Firmware for Raspberry Pi Pico to control a breadboard boost converter with vari
 - `mainbangbang.c` 'Bang-Bang' Hysteretic control with deadband
 - `mainpot.c` Manual Potentiometer-controlled duty cycle 
 
-## Hardware Configuration
+## Schematic
+
+![Schematic](schematic.png)
+
+The schematic is a KiCad 10 project in [`kicad/`](kicad/). A PDF with part-property pop-ups is at
+[`kicad/boost_converter.pdf`](kicad/boost_converter.pdf).
 
 ## Components Needed
 
-- Raspberry Pi Pico (RP2040 or RP2350)
-- N-channel MOSFET (logic level, e.g., IRLZ44N or 2N7000)
-- Inductor (~100µH)
-- Schottky diode (e.g., 1N5819)
-- Electrolytic capacitors (100µF output, 47µF input)
-- Ceramic capacitors (0.1µF for bypassing)
-- Resistors: 33k, 10k (voltage divider), 1Ω (current sense)
-- Potentiometer (10k) for manual control experiments
-- Breadboard and jumper wires
-- Various load resistors (47 - 1000 Ohm)
+| Ref | Part | Notes |
+|-----|------|-------|
+| U1 | RP2350B microcontroller board | The firmware reads feedback on GPIO40, which only the RP2350B has. See [Pin Assignments](#pin-assignments) for a Pico or Pico 2. |
+| J1 | 3.3 V supply | A bench supply with a ~1 A current limit. Its GND must be common with the Pico GND. |
+| Q1 | IRLZ44N logic-level N-channel MOSFET | Not a 2N7000: its Vgs(th) can be 3.0 V and its R_DS(on) is 5.3 Ω, too much for the ~0.6 A input current. |
+| L1 | 100 µH inductor | Saturation current ≥ 1 A (peak inductor current is ~0.7 A at a 47 Ω load). |
+| D1 | 1N5819 Schottky diode | |
+| C1 | 47 µF electrolytic, input bulk | ≥ 10 V |
+| C2 | 0.1 µF ceramic, input bypass | |
+| C3 | 100 µF electrolytic, output | ≥ 35 V, to survive start-up overshoot |
+| C4 | 0.1 µF ceramic, output bypass | |
+| R1, R2 | 33 kΩ and 10 kΩ, voltage divider | 1 % resistors hold the setpoint to about ±1.5 % (5 % parts: about ±8 %) |
+| R3 | Load resistor, 47 Ω to 1 kΩ | 9 V into 47 Ω is 1.7 W: use a ≥ 2 W resistor |
+| R4 | 1 Ω current sense (low side, under the load) | 1 V/A at I_SENSE, for the scope. Short it if unused. |
+| RV1 | 10 kΩ potentiometer | Manual duty control for `mainpot.c` |
+| JP1 | Jumper wire | Selects the ADC source: the divider (1-2) or the pot (2-3) |
 
-
-![Circuit Diagram](circuit_diagram.png)
+Plus a breadboard and jumper wires.
 
 ### Pin Assignments
 
-PWM Output - GPIO15 -> Connect to MOSFET gate
-Voltage Feedback - GPIO40 (ADC0) -> Connect to voltage divider (or to middle pin of potentiometer for `mainpot.c`)
+- PWM output: GPIO15 -> MOSFET gate
+- Voltage feedback: GPIO40 (ADC0 on the RP2350B) -> divider tap (FB), or the pot wiper for `mainpot.c`
+
+On a Pico (RP2040) or Pico 2 (RP2350A), ADC0 is GPIO26. Wire the feedback there and set `FEEDBACK_PIN` / `POT_PIN`
+to 26. Physical header pin 40 on those boards is VBUS, not GPIO40.
 
 ### PWM Settings
 
 - Frequency: 100 kHz
 - Resolution: 1250 counts (0-1249)
-- Maximum duty: ~88% (1100 counts) - safety limit
+- Maximum duty: ~88% (1100 counts) safety limit in `main.c` and `mainbangbang.c` (not in `mainpot.c`)
 
 ### Voltage Divider (for feedback)
 
 ```
-Vout ──┬──[33kΩ]──┬──[10kΩ]──GND
-       │          │
-       │          └──► To GPIO40
-       │
-    (9V target)    (2.1V at ADC)
+Vout ──[33kΩ]──┬──[10kΩ]──GND
+               │
+               └──► To GPIO40 (ADC0)
 ```
 
-Ratio: 10k / (33k + 10k) = 0.233 (divide by 4.3)
+Ratio: 10k / (33k + 10k) = 0.233 (divide by 4.3). `main.c`'s `TARGET_ADC` of 2700 is 2.18 V at the ADC, which is
+9.35 V out.
+
+### Regenerating the schematic
+
+The schematic is generated from [`tools/gen_schematic.py`](tools/gen_schematic.py) with
+[kicad-skills](https://github.com/jvanderberg/kicad-skills) (revision pinned in `kicad-skills.lock`):
+
+```bash
+python3 tools/gen_schematic.py     # writes kicad/boost_converter.kicad_sch
+tools/render_schematic.sh          # writes kicad/boost_converter.pdf and schematic.png
+```
 
 
 ## Prerequisites
@@ -184,7 +206,7 @@ The PID parameters in `main.c` may need adjustment for your specific inductor an
 
 ## Safety Notes
 
-- Maximum duty cycle is limited to 88%
+- Maximum duty cycle is limited to 88% in `main.c` and `mainbangbang.c`. `mainpot.c` maps the pot straight to duty, up to 99.9%: keep the pot below about 75%, because near full scale the MOSFET never turns off and the supply is shorted through the inductor
 - Always have a load connected when running open-loop (`mainpot.c`)
 - The MOSFET and diode will get warm under load - ensure adequate cooling for higher currents
 - Double-check polarity of electrolytic capacitors before powering on
